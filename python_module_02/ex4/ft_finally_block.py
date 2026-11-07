@@ -1,15 +1,15 @@
 class GardenError(Exception):
-    def __init__(self, message="Unknown plant error"):
+    def __init__(self, message: str = "Unknown plant error") -> None:
         super().__init__(message)
 
 
 class PlantError(GardenError):
-    def __init__(self, message="Unknown plant error"):
+    def __init__(self, message: str = "Unknown plant error") -> None:
         super().__init__(message)
 
 
 class WaterError(Exception):
-    def __init__(self, message="Unknown plant error"):
+    def __init__(self, message: str = "Unknown plant error") -> None:
         super().__init__(message)
 
 
@@ -19,7 +19,7 @@ def water_plant(plant_name: str) -> None:
     print(f"Watering {plant_name}: [OK]")
 
 
-def test_watering_system(plant_names: list) -> None:
+def test_watering_system(plant_names: list[str]) -> None:
     try:
         print("Opening watering system")
         for name in plant_names:
