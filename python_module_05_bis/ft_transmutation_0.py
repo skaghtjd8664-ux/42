@@ -1,6 +1,15 @@
+"""Transmutation 0: reach the recipes module with 'import ...'."""
+
 import alchemy.transmutation.recipes
 
-print("=== Transmutation 0 ===")
-print("Using file alchemy/transmutation/recipes.py directly")
-recipe = alchemy.transmutation.recipes.lead_to_gold()
-print(f"Testing lead to gold: {recipe}")
+
+def main() -> None:
+    """Entry point."""
+    print("=== Transmutation 0 ===")
+    print("Using file alchemy/transmutation/recipes.py directly")
+    print("Testing lead to gold: "
+          f"{alchemy.transmutation.recipes.lead_to_gold()}")
+
+
+if __name__ == "__main__":
+    main()

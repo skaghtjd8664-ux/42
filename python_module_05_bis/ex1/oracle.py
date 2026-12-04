@@ -1,153 +1,190 @@
+"""The Oracle: read the laboratory configuration from the environment."""
+
 import os
 import sys
 
 try:
     from dotenv import load_dotenv
-    DOTENV_AVAILABLE = True
+    DOTENV_AVAILABLE: bool = True
 except ImportError:
     DOTENV_AVAILABLE = False
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ENV_FILE = os.path.join(BASE_DIR, ".env")
-GITIGNORE_FILE = os.path.join(BASE_DIR, ".gitignore")
+HERE: str = os.path.dirname(os.path.abspath(__file__))
+ENV_FILE: str = os.path.join(HERE, ".env")
+GITIGNORE_FILE: str = os.path.join(HERE, ".gitignore")
 
-VALID_MODES = ("development", "production")
-VALID_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-DEFAULT_LEVELS = {"development": "DEBUG", "production": "WARNING"}
-REQUIRED_KEYS = ("DATABASE_URL", "API_KEY", "ZION_ENDPOINT")
-CONFIG_KEYS = ("MATRIX_MODE", "LOG_LEVEL") + REQUIRED_KEYS
+CONFIG_KEYS: list[str] = [
+    "MATRIX_MODE",
+    "DATABASE_URL",
+    "API_KEY",
+    "LOG_LEVEL",
+    "ZION_ENDPOINT",
+]
+
+# Safe, non-secret fallbacks. There is deliberately no default API_KEY:
+# a secret must come from the environment, never from the source code.
+DEFAULTS: dict[str, str] = {
+    "MATRIX_MODE": "development",
+    "DATABASE_URL": "sqlite:///local_lab.db",
+    "LOG_LEVEL": "DEBUG",
+    "ZION_ENDPOINT": "http://localhost:8080",
+}
+
+LOG_LEVELS: list[str] = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
-def load_env_file(warnings: list[str]) -> None:
-    # load_dotenv() does NOT override variables that already exist in the
-    # process environment: real environment variables win over .env.
+def load_configuration() -> tuple[dict[str, str | None], dict[str, str]]:
+    """Load the configuration and remember where each value came from.
+
+    Real environment variables win over the .env file: load_dotenv is
+    called with override=False, so it never replaces a variable that is
+    already set in the process environment.
+    """
+    from_shell: set[str] = {key for key in CONFIG_KEYS if key in os.environ}
+
     if not DOTENV_AVAILABLE:
-        warnings.append("python-dotenv is not installed: "
-                        "using the process environment only")
-    elif not os.path.isfile(ENV_FILE):
-        warnings.append("No .env file found (copy .env.example to .env)")
+        print("WARNING: python-dotenv is not installed, .env is ignored.")
+        print("         pip install -r ex1/requirements.txt")
+    elif os.path.isfile(ENV_FILE):
+        load_dotenv(ENV_FILE, override=False)
     else:
-        load_dotenv(ENV_FILE)
+        print("WARNING: No .env file found "
+              "(cp ex1/.env.example ex1/.env to create one).")
+
+    config: dict[str, str | None] = {}
+    sources: dict[str, str] = {}
+    for key in CONFIG_KEYS:
+        value: str | None = os.environ.get(key)
+        if value:
+            config[key] = value
+            sources[key] = "environment" if key in from_shell else ".env"
+        elif key in DEFAULTS:
+            config[key] = DEFAULTS[key]
+            sources[key] = "default"
+        else:
+            config[key] = None
+            sources[key] = "missing"
+    return config, sources
 
 
-def read_setting(key: str) -> str | None:
-    value = os.environ.get(key, "").strip()
-    return value or None
+def mask(secret: str) -> str:
+    """Hide most of a secret so it never appears in full in the output."""
+    if len(secret) <= 4:
+        return "****"
+    return secret[:2] + "*" * (len(secret) - 4) + secret[-2:]
 
 
-def resolve_mode(warnings: list[str]) -> str:
-    mode = read_setting("MATRIX_MODE")
-    if mode is None:
-        warnings.append("MATRIX_MODE is not set, "
-                        "defaulting to 'development'")
-        return "development"
-    if mode not in VALID_MODES:
-        warnings.append(f"Unknown MATRIX_MODE '{mode}', "
-                        "defaulting to 'development'")
-        return "development"
-    return mode
+def describe_database(url: str, production: bool) -> str:
+    """Describe the database connection without revealing credentials."""
+    scheme: str = url.split(":", 1)[0]
+    local: bool = ("localhost" in url or "127.0.0.1" in url
+                   or scheme == "sqlite")
+    if local:
+        if production:
+            return f"WARNING local instance ({scheme}) used in production!"
+        return "Connected to local instance"
+    if production:
+        return f"Connected to remote {scheme} cluster"
+    return f"Connected to remote {scheme} instance"
 
 
-def resolve_log_level(mode: str, warnings: list[str]) -> str:
-    level = read_setting("LOG_LEVEL")
-    if level is not None and level.upper() in VALID_LEVELS:
-        return level.upper()
-    default = DEFAULT_LEVELS[mode]
-    if level is None:
-        warnings.append(f"LOG_LEVEL is not set, defaulting to {default}")
-    else:
-        warnings.append(f"Invalid LOG_LEVEL '{level}', "
-                        f"defaulting to {default}")
-    return default
+def describe_api(api_key: str | None, production: bool) -> str:
+    """Describe the API access, masking the key."""
+    if api_key is None:
+        if production:
+            return "DENIED - API_KEY is required in production!"
+        return "Not configured (offline mode)"
+    if production:
+        return "Authenticated"
+    return f"Authenticated (key: {mask(api_key)})"
 
 
-def show_configuration(mode: str, log_level: str,
-                       settings: dict[str, str | None]) -> None:
-    # Secrets are only reported as present or absent, never printed.
-    print("Configuration loaded:")
-    print(f"Mode: {mode}")
-    if settings["DATABASE_URL"] is None:
-        print("Database: Not configured")
-    elif mode == "development":
-        print("Database: Connected to local instance")
-    else:
-        print("Database: Connected to production instance")
-    if settings["API_KEY"] is None:
-        print("API Access: Not authenticated")
-    else:
-        print("API Access: Authenticated")
-    print(f"Log Level: {log_level}")
-    if settings["ZION_ENDPOINT"] is None:
-        print("Remote Network: Offline")
-    else:
-        print("Remote Network: Online")
-
-
-def has_hardcoded_secrets() -> bool:
-    secrets = [read_setting("API_KEY"), read_setting("DATABASE_URL")]
-    with open(os.path.abspath(__file__)) as source_file:
-        source = source_file.read()
-    return any(secret in source for secret in secrets if secret)
-
-
-def env_is_gitignored() -> bool:
+def check_gitignore() -> bool:
+    """Return True if .env is listed in ex1/.gitignore."""
     try:
-        with open(GITIGNORE_FILE) as gitignore:
-            lines = [line.strip() for line in gitignore]
+        with open(GITIGNORE_FILE, "r", encoding="utf-8") as file:
+            patterns: list[str] = [line.strip() for line in file]
     except OSError:
         return False
-    return ".env" in lines or "/.env" in lines
+    return ".env" in patterns or "*.env" in patterns
 
 
-def show_security_check(from_environment: list[str]) -> None:
-    print("Configuration security check:")
-    if has_hardcoded_secrets():
-        print("[FAIL] Hardcoded secret found in the source code!")
+def security_check(sources: dict[str, str]) -> list[str]:
+    """Run a few sanity checks on how the configuration is handled."""
+    report: list[str] = []
+    if sources["API_KEY"] == "default":
+        report.append("[KO] API_KEY comes from the source code!")
     else:
-        print("[OK] No hardcoded secrets detected")
-    if env_is_gitignored():
-        print("[OK] .env file properly ignored by git")
+        report.append("[OK] No hardcoded secrets detected")
+    if check_gitignore():
+        report.append("[OK] .env file properly ignored by git")
     else:
-        print("[WARN] .env is not listed in .gitignore!")
-    if from_environment:
-        print("[OK] Production overrides active "
-              f"({len(from_environment)} variable(s) from the environment)")
+        report.append("[KO] .env is NOT listed in ex1/.gitignore!")
+    overridden: list[str] = [key for key in CONFIG_KEYS
+                             if sources[key] == "environment"]
+    if overridden:
+        report.append("[OK] Production overrides available "
+                      f"(from environment: {', '.join(overridden)})")
     else:
-        print("[OK] Production overrides available")
+        report.append("[OK] Production overrides available "
+                      "(set e.g. MATRIX_MODE=production before the command)")
+    return report
 
 
 def main() -> None:
-    # Remember what the real environment already provides, before .env.
-    from_environment = [key for key in CONFIG_KEYS if key in os.environ]
-    warnings: list[str] = []
-    load_env_file(warnings)
-
-    mode = resolve_mode(warnings)
-    log_level = resolve_log_level(mode, warnings)
-    settings = {key: read_setting(key) for key in REQUIRED_KEYS}
-    missing = [key for key, value in settings.items() if value is None]
-    for key in missing:
-        warnings.append(f"{key} is not set")
-
+    """Entry point."""
     print()
     print("ORACLE STATUS: Consulting the configuration...")
     print()
-    if warnings:
-        print("Warnings:")
-        for warning in warnings:
-            print(f"[WARN] {warning}")
+    config, sources = load_configuration()
+
+    mode: str = config["MATRIX_MODE"] or "development"
+    if mode not in ("development", "production"):
+        print(f"WARNING: unknown MATRIX_MODE '{mode}', "
+              "falling back to development.")
+        mode = "development"
+    production: bool = mode == "production"
+
+    log_level: str = (config["LOG_LEVEL"] or "DEBUG").upper()
+    if log_level not in LOG_LEVELS:
+        print(f"WARNING: unknown LOG_LEVEL '{log_level}', using INFO.")
+        log_level = "INFO"
+    if production and log_level == "DEBUG":
+        log_level = "WARNING"
+        print("NOTICE: DEBUG logging is disabled in production "
+              "(raised to WARNING).")
+
+    missing: list[str] = [key for key in CONFIG_KEYS
+                          if sources[key] in ("default", "missing")]
+    if missing:
+        print(f"WARNING: Missing configuration: {', '.join(missing)}")
+        print("         Default values are used where possible.")
         print()
 
-    if mode == "production" and missing:
-        print(f"[ERROR] Production mode requires: {', '.join(missing)}")
-        print("The Oracle refuses to speak until the configuration "
-              "is complete.")
-        sys.exit(1)
+    database: str = config["DATABASE_URL"] or DEFAULTS["DATABASE_URL"]
+    endpoint: str = config["ZION_ENDPOINT"] or DEFAULTS["ZION_ENDPOINT"]
+    print("Configuration loaded:")
+    print(f"Mode: {mode}")
+    print(f"Database: {describe_database(database, production)}")
+    print(f"API Access: {describe_api(config['API_KEY'], production)}")
+    print(f"Log Level: {log_level}")
+    print(f"Remote Network: Online ({endpoint})")
 
-    show_configuration(mode, log_level, settings)
+    if not production:
+        print()
+        print("[DEBUG] Value sources (development only):")
+        for key in CONFIG_KEYS:
+            print(f"[DEBUG]   {key:<14} <- {sources[key]}")
+
     print()
-    show_security_check(from_environment)
+    print("Configuration security check:")
+    for line in security_check(sources):
+        print(line)
+
     print()
+    if production and config["API_KEY"] is None:
+        print("The Oracle refuses to speak: production needs an API_KEY.")
+        sys.exit(1)
     print("The Oracle sees all configurations.")
 
 

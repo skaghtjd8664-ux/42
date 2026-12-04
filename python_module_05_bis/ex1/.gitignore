@@ -1,1 +1,2 @@
+# Local configuration holding real secrets: never commit it.
 .env
