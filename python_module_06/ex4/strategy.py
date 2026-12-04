@@ -21,9 +21,3 @@ class BattleStrategy(ABC):
     @abstractmethod
     def act(self, creature: Creature) -> list[str]:
         """Make the creature fight, returning each action's message."""
-
-    def invalid(self, creature: Creature) -> InvalidStrategyError:
-        """Build the error raised when the creature is not suitable."""
-        return InvalidStrategyError(
-            f"Invalid Creature '{creature.name}' for this "
-            f"{self.name.lower()} strategy")

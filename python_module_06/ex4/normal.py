@@ -2,7 +2,7 @@
 
 from ex3.creature import Creature
 
-from .strategy import BattleStrategy
+from .strategy import BattleStrategy, InvalidStrategyError
 
 
 class NormalStrategy(BattleStrategy):
@@ -15,5 +15,7 @@ class NormalStrategy(BattleStrategy):
 
     def act(self, creature: Creature) -> list[str]:
         if not self.is_valid(creature):
-            raise self.invalid(creature)
+            raise InvalidStrategyError(
+                f"Invalid Creature '{creature.name}' for this "
+                "normal strategy")
         return [creature.attack()]

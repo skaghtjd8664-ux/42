@@ -3,7 +3,7 @@
 from ex3.capability import TransformCapability
 from ex3.creature import Creature
 
-from .strategy import BattleStrategy
+from .strategy import BattleStrategy, InvalidStrategyError
 
 
 class AggressiveStrategy(BattleStrategy):
@@ -18,5 +18,7 @@ class AggressiveStrategy(BattleStrategy):
         # Same test as is_valid, written inline so that mypy narrows
         # creature to a TransformCapability for the calls below.
         if not isinstance(creature, TransformCapability):
-            raise self.invalid(creature)
+            raise InvalidStrategyError(
+                f"Invalid Creature '{creature.name}' for this "
+                "aggressive strategy")
         return [creature.transform(), creature.attack(), creature.revert()]

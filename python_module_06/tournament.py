@@ -49,10 +49,6 @@ def main() -> None:
     print("Tournament 1 (error)")
     battle([(transform, aggressive), (flame, aggressive)])
 
-    print()
-    print("Tournament 2 (multiple)")
-    battle([(flame, normal), (transform, aggressive), (transform, normal)])
-
 
 if __name__ == "__main__":
     main()
